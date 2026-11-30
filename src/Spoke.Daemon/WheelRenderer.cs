@@ -276,6 +276,7 @@ internal sealed unsafe class WheelRenderer
         _backScale = _surface.Width * 96f / _surface.Dpi / p.Width;
     }
 
+
     /// <summary>
     /// A brush that paints the backdrop where it lies on screen while the world is translated by (tx, ty) DIPs.
     /// Without a backdrop (the grab failed) it's the theme's solid base colour, so the wheel stays readable.
@@ -337,6 +338,9 @@ internal sealed unsafe class WheelRenderer
         band.Back = _g.Annulus(layout.InnerRadius - 3f, layout.OuterRadius + 3f, layout.Start - pad, layout.Start + layout.Step * items.Length + pad);
         Ring = band;
     }
+
+    /// <summary>The slice the open band hangs from, or -1 (also when it no longer exists on this wheel).</summary>
+    private int RingParent => Ring is { } r && (uint)r.Parent < (uint)_slices.Length ? r.Parent : -1;
 
     public void CloseRing()
     {
@@ -422,7 +426,7 @@ internal sealed unsafe class WheelRenderer
         var dc = _g.Dc;
         var ring = Layout;
         float E = Extent;
-        int hover = v.Hover;
+        int hover = (uint)v.Hover < (uint)_slices.Length ? v.Hover : -1;   // a stale index would draw a slice with no geometry
 
         if (cached)
         {
@@ -443,7 +447,7 @@ internal sealed unsafe class WheelRenderer
             }
             _g.SetTranslate(E, E);
             // The hovered slice and the slice whose band is open are drawn lifted.
-            int parent = Ring?.Parent ?? -1;
+            int parent = RingParent;
             foreach (int lifted in (ReadOnlySpan<int>)[parent, hover == parent ? -1 : hover])
             {
                 if (lifted < 0) continue;
@@ -469,14 +473,14 @@ internal sealed unsafe class WheelRenderer
         else
         {
             DrawUnder(backdrop: true);
-            int parent = Ring?.Parent ?? -1;
+            int parent = RingParent;
             for (int i = 0; i < _slices.Length; i++) DrawSlice(i, v, i == hover || i == parent);
             DrawDial(hover);
         }
 
         if (Ring is { } band) DrawRing(band, v);
         // With a band open, the colour (and needle) belong to its slice unless another slice is hovered.
-        int lead = hover >= 0 ? hover : Ring?.Parent ?? -1;
+        int lead = hover >= 0 ? hover : RingParent;
         var accent = lead >= 0 ? t.Glow(lead) : t.Glow(0);
         hover = lead;
 

@@ -51,7 +51,8 @@ internal sealed unsafe partial class App
     /// <summary>Folds every band (another slice was chosen, or the wheel closes).</summary>
     private void CloseBand()
     {
-        if (_bandStack.Count == 0) return;
+        // ExitSub empties the stack before calling this, so the renderer's band is what says one is showing.
+        if (_bandStack.Count == 0 && Renderer.Ring == null) return;
         _bandStack.Clear();
         _bandParent = -1;
         Renderer.CloseRing();
