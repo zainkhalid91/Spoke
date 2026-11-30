@@ -70,6 +70,14 @@ internal sealed unsafe class WheelRenderer
     private D2D_RECT_F* _sliceBounds;
     private ID2D1EllipseGeometry* _previewGeo;
 
+    // Frosted glass: the blurred screen under the wheel shows through translucent fills.
+    public bool Glass { get; private set; }
+    private ID2D1Bitmap1* _backBmp;
+    private ID2D1BitmapBrush1* _backBrush;
+    private float _backScale;           // DIPs per backdrop pixel
+    private ID2D1EllipseGeometry* _discGeo;
+    private float DiscRadius => Layout.OuterRadius + 1.5f;
+
     // Theme brushes (rebuilt on theme change).
     public Theme Theme { get; private set; } = Theme.Aurora;
     private ID2D1RadialGradientBrush* _ringBrush, _hubBrush, _shadowBrush;
@@ -144,6 +152,7 @@ internal sealed unsafe class WheelRenderer
         _glow = (ID2D1RadialGradientBrush**)NativeMemory.AllocZeroed((nuint)(MaxSlices * sizeof(nint)));
         SetSlices(slices);
         _previewGeo = g.Ellipse(0, 0, Layout.HubRadius + 6);
+        _discGeo = g.Ellipse(0, 0, DiscRadius);
 
         _surface = new Surface(g, hwnd);
         SetTheme(Theme.Aurora);
@@ -232,11 +241,55 @@ internal sealed unsafe class WheelRenderer
             _glow[i] = _g.Radial(0, 0, 118, (0f, WithAlpha(h, t.GlowAlpha)), (0.55f, WithAlpha(h, t.GlowAlpha * 0.35f)), (1f, WithAlpha(h, 0)));
         }
         float o = Layout.OuterRadius, inner = Layout.InnerRadius / o;
-        _ringBrush = _g.Radial(0, 0, o, (inner, t.RingInner), (1f, t.RingOuter));
-        _hubBrush = _g.Radial(0, -Layout.HubRadius * 0.6f, Layout.HubRadius * 1.7f, (0f, t.HubTop), (1f, t.HubBottom));
+        float sa = Glass ? SliceGlassAlpha : 1f, ha = Glass ? HubGlassAlpha : 1f;
+        _ringBrush = _g.Radial(0, 0, o, (inner, WithAlpha(t.RingInner, sa)), (1f, WithAlpha(t.RingOuter, sa)));
+        _hubBrush = _g.Radial(0, -Layout.HubRadius * 0.6f, Layout.HubRadius * 1.7f, (0f, WithAlpha(t.HubTop, ha)), (1f, WithAlpha(t.HubBottom, ha)));
         float sr = o + 30;
         _shadowBrush = _g.Radial(0, 0, sr, ((o - 24) / sr, C(0, t.ShadowAlpha)), ((o - 4) / sr, C(0, t.ShadowAlpha * 0.45f)), (1f, C(0, 0)));
         _highlight = _g.Linear(0, -o, 0, o * 0.2f, (0f, C(0xFFFFFF, t.HighlightAlpha)), (1f, C(0xFFFFFF, 0)));
+    }
+
+    // Glass opacities: the tint over the whole disc, then slices and hub on top of it. Light themes need a
+    // little more white to keep dark text readable over busy backgrounds.
+    private float TintAlpha => Theme.Light ? 0.42f : 0.46f;
+    private const float SliceGlassAlpha = 0.55f, HubGlassAlpha = 0.72f;
+    private D2D1_COLOR_F Tint => Theme.Light ? WithAlpha(Theme.RingOuter, TintAlpha) : WithAlpha(Theme.HubBottom, TintAlpha);
+
+    /// <summary>Turns frosted glass on or off (settings "glass"). Rebuilds the brushes and drops the cached wheel.</summary>
+    public void SetGlass(bool on)
+    {
+        if (on == Glass) return;
+        Glass = on;
+        if (!on) SetBackdrop(null);
+        SetTheme(Theme);
+        ReleaseCache();
+    }
+
+    /// <summary>The blurred picture of the screen under the drawing square (see <see cref="Backdrop"/>), or null.</summary>
+    public void SetBackdrop(Pixels? p)
+    {
+        Release(_backBrush); _backBrush = null;
+        Release(_backBmp); _backBmp = null;
+        if (p == null || _surface.Width == 0) return;
+        fixed (byte* d = p.Data) _backBmp = _g.Bitmap(d, p.Width, p.Height, p.Stride, ignoreAlpha: true);
+        _backBrush = _g.BitmapBrush(_backBmp);
+        _backScale = _surface.Width * 96f / _surface.Dpi / p.Width;
+    }
+
+    /// <summary>
+    /// A brush that paints the backdrop where it lies on screen while the world is translated by (tx, ty) DIPs.
+    /// Without a backdrop (the grab failed) it's the theme's solid base colour, so the wheel stays readable.
+    /// </summary>
+    private ID2D1Brush* BackdropBrush(float tx, float ty)
+    {
+        if (_backBrush == null)
+        {
+            _g.SetColor(Theme.Light ? Theme.RingOuter : Theme.HubBottom);
+            return (ID2D1Brush*)_g.Brush;
+        }
+        var m = Matrix(_backScale, 0, 0, _backScale, -tx, -ty);
+        ((ID2D1Brush*)_backBrush)->SetTransform(&m);
+        return (ID2D1Brush*)_backBrush;
     }
 
     /// <summary>Wheel size (settings "size"): applied as a DPI factor, so everything scales and stays sharp.</summary>
@@ -373,8 +426,21 @@ internal sealed unsafe class WheelRenderer
 
         if (cached)
         {
-            _g.SetTranslate(0, 0);
-            dc->DrawImage((ID2D1Image*)_cacheFull, null, null, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE.D2D1_COMPOSITE_MODE_SOURCE_COPY);
+            if (Glass)
+            {
+                // Backdrop disc first; the cached wheel (translucent, with a hole in its shadow) goes over it.
+                var clear = new D2D1_COLOR_F();
+                dc->Clear(&clear);
+                _g.SetTranslate(E, E);
+                dc->FillGeometry((ID2D1Geometry*)_discGeo, BackdropBrush(E, E), null);
+                _g.SetTranslate(0, 0);
+                dc->DrawImage((ID2D1Image*)_cacheFull, null, null, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE.D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            }
+            else
+            {
+                _g.SetTranslate(0, 0);
+                dc->DrawImage((ID2D1Image*)_cacheFull, null, null, D2D1_INTERPOLATION_MODE.D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE.D2D1_COMPOSITE_MODE_SOURCE_COPY);
+            }
             _g.SetTranslate(E, E);
             // The hovered slice and the slice whose band is open are drawn lifted.
             int parent = Ring?.Parent ?? -1;
@@ -385,6 +451,14 @@ internal sealed unsafe class WheelRenderer
                 var geo = (ID2D1Geometry*)_sliceGeo[lifted];
                 dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE.D2D1_ANTIALIAS_MODE_ALIASED);
                 dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND.D2D1_PRIMITIVE_BLEND_COPY);
+                if (Glass)
+                {
+                    // Glass: the backdrop goes back first, then the translucent "under" picture over it.
+                    var back = BackdropBrush(E, E);
+                    dc->FillGeometry(geo, back, null);
+                    dc->DrawGeometry(geo, back, 2.5f, null);
+                    dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND.D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                }
                 dc->FillGeometry(geo, (ID2D1Brush*)_cacheUnderBrush, null);
                 dc->DrawGeometry(geo, (ID2D1Brush*)_cacheUnderBrush, 2.5f, null);
                 dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND.D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
@@ -394,7 +468,7 @@ internal sealed unsafe class WheelRenderer
         }
         else
         {
-            DrawUnder();
+            DrawUnder(backdrop: true);
             int parent = Ring?.Parent ?? -1;
             for (int i = 0; i < _slices.Length; i++) DrawSlice(i, v, i == hover || i == parent);
             DrawDial(hover);
@@ -452,15 +526,31 @@ internal sealed unsafe class WheelRenderer
 
     private float Dial => (Layout.HubRadius + Layout.InnerRadius) / 2f;
 
-    /// <summary>Soft shadow and the backplate that ties hub and slices into one object.</summary>
-    private void DrawUnder()
+    /// <summary>
+    /// Soft shadow and the backplate that ties hub and slices into one object. With glass, the shadow gets a
+    /// hole where the wheel is (so it doesn't darken the backdrop), then the backdrop (unless it's drawn per
+    /// frame, for the cached picture) and a translucent tint with a fine rim.
+    /// </summary>
+    private void DrawUnder(bool backdrop)
     {
         var t = Theme;
         float E = Extent;
         _g.SetTranslate(E, E + 7);
         _g.FillCircle(0, 0, Layout.OuterRadius + 30, (ID2D1Brush*)_shadowBrush);
         _g.SetTranslate(E, E);
-        _g.FillCircle(0, 0, Layout.OuterRadius + 1.5f, t.Light ? WithAlpha(t.RingOuter, 0.92f) : WithAlpha(t.HubBottom, 0.82f));
+        if (!Glass)
+        {
+            _g.FillCircle(0, 0, DiscRadius, t.Light ? WithAlpha(t.RingOuter, 0.92f) : WithAlpha(t.HubBottom, 0.82f));
+            return;
+        }
+        var dc = _g.Dc;
+        dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND.D2D1_PRIMITIVE_BLEND_COPY);
+        _g.SetColor(C(0, 0f));
+        dc->FillGeometry((ID2D1Geometry*)_discGeo, (ID2D1Brush*)_g.Brush, null);
+        dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND.D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        if (backdrop) dc->FillGeometry((ID2D1Geometry*)_discGeo, BackdropBrush(E, E), null);
+        _g.FillCircle(0, 0, DiscRadius, Tint);
+        _g.StrokeCircle(0, 0, DiscRadius - 0.5f, t.Light ? C(0xFFFFFF, 0.7f) : C(0xFFFFFF, 0.12f), 1f);
     }
 
     /// <summary>Slice numbers around the hub, in the gap between hub and ring.</summary>
@@ -486,6 +576,13 @@ internal sealed unsafe class WheelRenderer
         var geo = (ID2D1Geometry*)_sliceGeo[i];
 
         bool image = v.Clips && v.Thumbs[i].Valid;
+        if (Glass && hov && !image)
+        {
+            // A lifted slice leaves the disc: give it the backdrop and tint the disc has, so it looks the same.
+            dc->FillGeometry(geo, BackdropBrush(E + Lift * MathF.Cos(am), E + Lift * MathF.Sin(am)), null);
+            _g.SetColor(Tint);
+            dc->FillGeometry(geo, (ID2D1Brush*)_g.Brush, null);
+        }
         if (image) FillCover(geo, _sliceBounds[i], v.Thumbs[i]);
         else dc->FillGeometry(geo, (ID2D1Brush*)_ringBrush, null);
 
@@ -543,11 +640,11 @@ internal sealed unsafe class WheelRenderer
         ReleaseCache();
         int px = _surface.Width;
         if (px == 0) return false;
-        _cacheUnder = RenderToBitmap(px, () => DrawUnder());
+        _cacheUnder = RenderToBitmap(px, () => DrawUnder(backdrop: false));
         var rest = new WheelView();
         _cacheFull = RenderToBitmap(px, () =>
         {
-            DrawUnder();
+            DrawUnder(backdrop: false);
             for (int i = 0; i < _slices.Length; i++) DrawSlice(i, rest, false);
             DrawDial(-1);
             _g.FillCircle(0, 0, Layout.HubRadius, (ID2D1Brush*)_hubBrush);
@@ -624,7 +721,8 @@ internal sealed unsafe class WheelRenderer
         var dc = _g.Dc;
         var L = band.Layout;
         var hue = t.Glow(band.Parent);
-        _g.SetColor(t.Light ? WithAlpha(t.RingOuter, 0.96f) : WithAlpha(t.HubBottom, 0.9f));
+        if (Glass) dc->FillGeometry((ID2D1Geometry*)band.Back, BackdropBrush(Extent, Extent), null);
+        _g.SetColor(Glass ? Tint : t.Light ? WithAlpha(t.RingOuter, 0.96f) : WithAlpha(t.HubBottom, 0.9f));
         dc->FillGeometry((ID2D1Geometry*)band.Back, (ID2D1Brush*)_g.Brush, null);
 
         float rMid = (L.InnerRadius + L.OuterRadius) / 2f;   // glyph above the label, like a slice: reads the same at any angle
@@ -632,7 +730,7 @@ internal sealed unsafe class WheelRenderer
         {
             bool hov = i == v.RingHover;
             var geo = (ID2D1Geometry*)band.Geo[i];
-            _g.SetColor(t.RingInner);
+            _g.SetColor(Glass ? WithAlpha(t.RingInner, SliceGlassAlpha) : t.RingInner);
             dc->FillGeometry(geo, (ID2D1Brush*)_g.Brush, null);
             _g.SetColor(WithAlpha(hue, hov ? t.GlowAlpha + 0.08f : 0.07f));
             dc->FillGeometry(geo, (ID2D1Brush*)_g.Brush, null);

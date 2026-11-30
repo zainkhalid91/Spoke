@@ -23,6 +23,8 @@ public sealed class SpokeConfig
     public string? Size { get; set; }
     /// <summary>How Files, Text tools, Generate and System show their options: ring (an outer band, default) | wheel (a new wheel).</summary>
     public string? SubMenus { get; set; }
+    /// <summary>Frosted glass: the wheel is see-through and blurs what's behind it (default true). False: solid.</summary>
+    public bool? Glass { get; set; }
     /// <summary>Wheels. The first opens with "hotkey"; each can have its own. Tab switches between them while one is open.</summary>
     public List<WheelConfig>? Wheels { get; set; }
 }

@@ -248,3 +248,6 @@ GUID_ContainerFormatIco
 BSTR
 DISPATCH_FLAGS
 ShowWindow
+StretchBlt
+SetStretchBltMode
+SetBrushOrgEx

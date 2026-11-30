@@ -52,6 +52,7 @@ public sealed partial class AppearancePage : UserControl
         ShowColor(rgb);
         SizeSlider.Value = Math.Round(look.Scale * 100);
         SelectTag(SubMenuChoice, look.SubMenus == SubMenuStyle.Wheel ? "wheel" : "ring");
+        GlassToggle.IsOn = look.Glass;
         _loading = false;
         UpdateVisibility();
         UpdateSizeText();
@@ -111,6 +112,15 @@ public sealed partial class AppearancePage : UserControl
         string? value = style == "wheel" ? "wheel" : null;   // ring is the default: keep the file short
         if (Store.Config.SubMenus == value) return;
         Store.Config.SubMenus = value;
+        SaveNow();
+    }
+
+    private void OnGlassToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || Store.Config is null) return;
+        bool? value = GlassToggle.IsOn ? null : false;   // on is the default: keep the file short
+        if (Store.Config.Glass == value) return;
+        Store.Config.Glass = value;
         SaveNow();
     }
 

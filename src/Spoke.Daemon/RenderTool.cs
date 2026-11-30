@@ -6,7 +6,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Spoke.Daemon;
 
 /// <summary>
-/// <c>Spoke.exe --render out.png [--theme Onyx] [--hover 2] [--ring 3] [--ring-hover 1] [--wheel] [--scale 1.5] [--transparent]</c>:
+/// <c>Spoke.exe --render out.png [--theme Onyx] [--hover 2] [--ring 3] [--ring-hover 1] [--wheel] [--scale 1.5] [--transparent] [--behind photo.jpg] [--solid]</c>:
 /// draws the wheel from the current settings.json into a PNG, offscreen. For checking looks and layout
 /// without opening anything on screen. <c>--ring N</c> opens a sample band (the text tools) on slice N.
 /// </summary>
@@ -41,6 +41,9 @@ internal static unsafe class RenderTool
         r.SetRingMode(!args.Contains("--wheel"));
         r.Scale = float.TryParse(Arg("--scale"), System.Globalization.CultureInfo.InvariantCulture, out float sc) ? sc : 1.25f;
         r.SetDpi(96);
+        r.SetGlass(look.Glass && !args.Contains("--solid"));
+        if (r.Glass && Arg("--behind") is { } behind)
+            r.SetBackdrop(Backdrop.FromImage(new Imaging().LoadUpright(behind), r.PixelSize, r.PixelSize));
 
         var view = new WheelView { Hover = Int("--hover", -1), RowHover = Int("--row-hover", 0) - 1 };
         if (Arg("--drop") is { } dropped)

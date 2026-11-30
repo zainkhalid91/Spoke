@@ -33,6 +33,9 @@ public sealed record Appearance(
     /// <summary>"subMenus" in settings.json: ring (default) or wheel.</summary>
     public SubMenuStyle SubMenus { get; init; } = SubMenuStyle.Ring;
 
+    /// <summary>"glass" in settings.json: a frosted, see-through wheel (default) or a solid one.</summary>
+    public bool Glass { get; init; } = true;
+
     public bool FollowsSystem => Theme == Auto;
 
     /// <summary>The theme to draw with, given whether Windows apps are currently in light mode.</summary>
@@ -73,7 +76,7 @@ public sealed record Appearance(
             case "wheel" or "new" or "replace": sub = SubMenuStyle.Wheel; break;
             default: errors.Add($"\"subMenus\": \"{c.SubMenus}\" must be \"ring\" (extend the wheel) or \"wheel\" (open a new wheel)."); break;
         }
-        return new(theme, light, dark, accent, rgb, scale) { SubMenus = sub };
+        return new(theme, light, dark, accent, rgb, scale) { SubMenus = sub, Glass = c.Glass ?? true };
     }
 
     private static string? ThemeName(string? value, bool allowAuto, string key, List<string> errors)

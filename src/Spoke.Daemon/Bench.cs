@@ -113,7 +113,7 @@ internal static unsafe class Bench
         Row(sb, "**SendInput → DWM applied (total)**", lat.Select(l => l.total));
         sb.AppendLine();
         int sc = Math.Max(1, app.StageCount);
-        sb.AppendLine($"- Our open path, mean per stage: monitor/DPI/hit-test {app.StagePrep / sc:F2} ms · draw+present {app.StageDraw / sc:F2} ms · DComp commit {app.StageCommit / sc:F2} ms · SetWindowPos show {app.StageShow / sc:F2} ms");
+        sb.AppendLine($"- Our open path, mean per stage: monitor/DPI/hit-test {app.StagePrep / sc:F2} ms (of which glass backdrop {app.StageGlass / sc:F2} ms) · draw+present {app.StageDraw / sc:F2} ms · DComp commit {app.StageCommit / sc:F2} ms · SetWindowPos show {app.StageShow / sc:F2} ms");
         var r = app.Renderer;
         sb.AppendLine($"- Draw calls: {r.DrawCount}, mean {r.DrawMsTotal / Math.Max(1, r.DrawCount):F3} ms, max {r.DrawMsMax:F3} ms (CPU time to record + present)");
         sb.AppendLine($"- Arrow key → redraw presented: mean {app.KeyToFrameTotal / Math.Max(1, app.KeyToFrameCount):F3} ms, max {app.KeyToFrameMax:F3} ms over {app.KeyToFrameCount} presses");

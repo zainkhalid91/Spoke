@@ -19,6 +19,7 @@ Native and tiny: C# / .NET 10 Native AOT, Direct2D + DirectComposition overlay, 
 - **Color picker** (slice 2): magnifier loupe, arrow keys to nudge, keys 1–n copy a format. Uses your PowerToys Color Picker formats and colour history when present (format code from PowerToys, MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - **Clips** (slice 3): a wheel of your last 40 copied images, stored encrypted (DPAPI) in `%LOCALAPPDATA%\Spoke\clips`. Click to paste, Shift+click to copy, Del to remove, mouse wheel or Tab for more pages. Respects apps that mark clipboard data private.
 - **Themes:** Aurora, Ember, Paper (light), Graphite and Onyx (near-black with vivid icons), from the tray menu.
+- **Frosted glass:** the wheel is see-through and softly blurs whatever is behind it. Settings → Appearance → *Frosted glass*, or `"glass": false` for a solid wheel.
 
 Open the wheel with **Ctrl+Alt+Z**. Choose a slice on the ring or press 1–8; a click outside the wheel closes it.
 

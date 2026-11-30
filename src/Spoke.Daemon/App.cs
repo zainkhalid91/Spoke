@@ -89,7 +89,7 @@ internal sealed unsafe partial class App
     public readonly ManualResetEventSlim Shown = new(false), Hidden = new(true);
     public volatile bool BenchMode;
     public long LastHotkeyTicks, LastShownTicks, LastDwmTicks;
-    public double StagePrep, StageDraw, StageCommit, StageShow;   // summed ms per open stage
+    public double StagePrep, StageDraw, StageCommit, StageShow, StageGlass;   // summed ms per open stage (glass grab is part of prep)
     public int StageCount;
     private RECT _placedRect;
     public long KeyToFrameCount;
@@ -268,6 +268,12 @@ internal sealed unsafe partial class App
         {
             if (IsOpen) Close();
             Renderer.Scale = a.Scale;   // takes effect at the next open (SetDpi)
+        }
+        if (a.Glass != Renderer.Glass)
+        {
+            if (IsOpen) Close();
+            Renderer.SetGlass(a.Glass);
+            Log.Write($"Glass: {(a.Glass ? "on" : "off")}");
         }
         bool ring = a.SubMenus == SubMenuStyle.Ring;
         if (ring != UseRing)
@@ -589,6 +595,13 @@ internal sealed unsafe partial class App
         _view.Page = 0;
         if (clips) LoadClipThumbs();
         _view.Hover = HitTestScreen(pt.X, pt.Y);
+        if (Renderer.Glass)
+        {
+            long tg = Stopwatch.GetTimestamp();
+            int px = Renderer.PixelSize;
+            Renderer.SetBackdrop(Backdrop.Grab(_centerX - extentPx, _centerY - extentPx, px, px));
+            StageGlass += Log.Ms(tg, Stopwatch.GetTimestamp());
+        }
         long tPrep = Stopwatch.GetTimestamp();
         Renderer.SetOffset(_centerX - extentPx - _work.left, _centerY - extentPx - _work.top);
         Renderer.Draw(_view);
